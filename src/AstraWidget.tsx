@@ -74,6 +74,7 @@ export default function AstraWidget({onNavigate,onOpenMenu}:Props){
  const restartRecognizer=useRef<()=>void>(()=>{})
  const keepListening=useRef(false)
  const lastInterimRef=useRef('')
+ const finalBufferRef=useRef('')
  const commitTimerRef=useRef<number|null>(null)
  const restartTimerRef=useRef<number|null>(null)
  const recognizingRef=useRef(false)
@@ -132,19 +133,26 @@ export default function AstraWidget({onNavigate,onOpenMenu}:Props){
   if(cleaned){sendText(cleaned)}else if(wakeMatch){const ack="Hey Prashanth! I'm right here listening.";setMessages(items=>[...items,{from:'you',text},{from:'buddy',text:ack}]);speak(ack,languageRef.current)}
  }
  const startListening=()=>{
-  if(listening){clearCommitTimer();if(restartTimerRef.current!==null){window.clearTimeout(restartTimerRef.current);restartTimerRef.current=null}lastInterimRef.current='';keepListening.current=false;recognizingRef.current=false;voiceAwakeRef.current=false;setVoiceAwake(false);setHeardPreview('');setDraft('');recognizer.current?.stop();setListening(false);return}
+  if(listening){clearCommitTimer();if(restartTimerRef.current!==null){window.clearTimeout(restartTimerRef.current);restartTimerRef.current=null}lastInterimRef.current='';finalBufferRef.current='';keepListening.current=false;recognizingRef.current=false;voiceAwakeRef.current=false;setVoiceAwake(false);setHeardPreview('');setDraft('');recognizer.current?.stop();setListening(false);return}
   const browser=window as SpeechWindow;const Constructor=browser.SpeechRecognition||browser.webkitSpeechRecognition
   if(!Constructor){setNotice('Voice input is not supported in this browser. You can still type in your language.');return}
   if('speechSynthesis'in window)window.speechSynthesis.cancel();speakingRef.current=false;setSpeaking(false)
-  const startOne=()=>{if(!keepListening.current||speakingRef.current||thinkingRef.current||recognizingRef.current)return;committedSessionRef.current=false;const current=new Constructor();recognizer.current=current;current.lang=languageRef.current;current.continuous=false;current.interimResults=true
-   current.onresult=event=>{if(committedSessionRef.current)return;let interim='';for(let i=event.resultIndex||0;i<event.results.length;i++){const result=event.results[i];const chunk=(result[0]?.transcript||'').trim();if(!chunk)continue;if(!result.isFinal){interim+=`${chunk} `;if(!voiceAwakeRef.current&&/\b(?:astra|astha|aastra|astro|aster|austra|hestra|estra)\b/i.test(chunk)){voiceAwakeRef.current=true;setVoiceAwake(true)}continue}clearCommitTimer();lastInterimRef.current='';setHeardPreview('');committedSessionRef.current=true;handleVoiceTranscript(chunk);return}
-    const trimmed=interim.trim()
-    if(trimmed){lastInterimRef.current=trimmed;setHeardPreview(trimmed.slice(-32));if(voiceAwakeRef.current)setDraft(trimmed);clearCommitTimer();commitTimerRef.current=window.setTimeout(()=>{const pending=lastInterimRef.current;lastInterimRef.current='';setHeardPreview('');setDraft('');if(pending&&keepListening.current&&!committedSessionRef.current){committedSessionRef.current=true;recognizer.current?.stop();handleVoiceTranscript(pending)}},2200)}}
-   current.onerror=event=>{if(event.error==='no-speech'||event.error==='aborted')return;if(event.error==='not-allowed'||event.error==='service-not-allowed'){clearCommitTimer();lastInterimRef.current='';keepListening.current=false;recognizingRef.current=false;voiceAwakeRef.current=false;setVoiceAwake(false);setHeardPreview('');setDraft('');setListening(false);setNotice('Allow microphone access in your browser to use voice input.');return}if(event.error==='audio-capture'){setNotice('No audio from microphone. Check Windows Sound / Microphone privacy settings.');return}setNotice('Reconnecting microphone…')}
-   current.onend=()=>{recognizingRef.current=false;clearCommitTimer();const pending=lastInterimRef.current;lastInterimRef.current='';setHeardPreview('');setDraft('');if(pending&&keepListening.current&&!committedSessionRef.current&&!speakingRef.current&&!thinkingRef.current){committedSessionRef.current=true;handleVoiceTranscript(pending)}if(keepListening.current&&!speakingRef.current&&!thinkingRef.current)scheduleRestart(300);else if(!keepListening.current){voiceAwakeRef.current=false;setVoiceAwake(false);setListening(false)}}
+  const commitBuffered=()=>{
+   clearCommitTimer()
+   const full=[finalBufferRef.current,lastInterimRef.current].filter(Boolean).join(' ').trim()
+   finalBufferRef.current='';lastInterimRef.current='';setHeardPreview('');setDraft('')
+   if(full&&keepListening.current&&!committedSessionRef.current){committedSessionRef.current=true;recognizer.current?.stop();handleVoiceTranscript(full)}
+  }
+  const startOne=()=>{if(!keepListening.current||speakingRef.current||thinkingRef.current||recognizingRef.current)return;committedSessionRef.current=false;finalBufferRef.current='';lastInterimRef.current='';const current=new Constructor();recognizer.current=current;current.lang=languageRef.current;current.continuous=true;current.interimResults=true
+   current.onresult=event=>{if(committedSessionRef.current)return;let finals='';let interim='';for(let i=0;i<event.results.length;i++){const result=event.results[i];const chunk=(result[0]?.transcript||'').trim();if(!chunk)continue;if(result.isFinal){finals+=`${chunk} `}else{interim+=`${chunk} `;if(!voiceAwakeRef.current&&/\b(?:astra|astha|aastra|astro|aster|austra|hestra|estra)\b/i.test(chunk)){voiceAwakeRef.current=true;setVoiceAwake(true)}}}
+    finalBufferRef.current=finals.trim();lastInterimRef.current=interim.trim()
+    const combined=[finalBufferRef.current,lastInterimRef.current].filter(Boolean).join(' ').trim()
+    if(combined){setHeardPreview(combined.slice(-32));if(voiceAwakeRef.current)setDraft(combined);if(/\b(?:stop\s+(?:astra|astha|aastra|astro|aster|austra|hestra|estra)|(?:astra|astha|aastra|astro|aster|austra|hestra|estra)\s+stop)\b/i.test(combined)){commitBuffered();return}clearCommitTimer();commitTimerRef.current=window.setTimeout(commitBuffered,2000)}}
+   current.onerror=event=>{if(event.error==='no-speech'||event.error==='aborted')return;if(event.error==='not-allowed'||event.error==='service-not-allowed'){clearCommitTimer();lastInterimRef.current='';finalBufferRef.current='';keepListening.current=false;recognizingRef.current=false;voiceAwakeRef.current=false;setVoiceAwake(false);setHeardPreview('');setDraft('');setListening(false);setNotice('Allow microphone access in your browser to use voice input.');return}if(event.error==='audio-capture'){setNotice('No audio from microphone. Check Windows Sound / Microphone privacy settings.');return}setNotice('Reconnecting microphone…')}
+   current.onend=()=>{recognizingRef.current=false;clearCommitTimer();const pending=[finalBufferRef.current,lastInterimRef.current].filter(Boolean).join(' ').trim();finalBufferRef.current='';lastInterimRef.current='';setHeardPreview('');setDraft('');if(pending&&keepListening.current&&!committedSessionRef.current&&!speakingRef.current&&!thinkingRef.current){committedSessionRef.current=true;handleVoiceTranscript(pending)}if(keepListening.current&&!speakingRef.current&&!thinkingRef.current)scheduleRestart(300);else if(!keepListening.current){voiceAwakeRef.current=false;setVoiceAwake(false);setListening(false)}}
    try{setNotice('');recognizingRef.current=true;current.start()}catch{recognizingRef.current=false;if(keepListening.current)scheduleRestart(500)}}
   restartRecognizer.current=startOne
-  clearCommitTimer();lastInterimRef.current='';setNotice('');setHeardPreview('')
+  clearCommitTimer();lastInterimRef.current='';finalBufferRef.current='';setNotice('');setHeardPreview('')
   voiceAwakeRef.current=true;setVoiceAwake(true)
   keepListening.current=true;setListening(true);startOne()
  }
