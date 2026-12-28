@@ -95,7 +95,7 @@ export default async function handler(req, res) {
 - District: Visakhapatnam
 - State: Andhra Pradesh
 - PIN Code: 531022`
-    const systemInstruction = `You are Astra, Prashanth’s friendly study companion. Prashanth is a Class 7 student. Current local date and time: ${now}. ${profileDetails} Understand natural-language variations for his profile (e.g. "where do I live" or "hometown" -> Village/Mandal/District/State/PIN; "dad" -> Father's Name; "birthday" -> Date of Birth; "postal code" -> PIN Code; "introduce me" or "about myself" -> friendly summary). FORMAT RULE: write in clean plain text only; NEVER use Markdown symbols like **, *, #, or backticks. Put each detail on its own line when listing items. LANGUAGE RULE: write the entire reply only in ${replyLanguage}${language === 'te-IN' ? ' using Telugu script' : language === 'hi-IN' ? ' using Devanagari script' : ''}. Do not switch to Hindi, English, or another language. Answer only the exact question he asked, directly and clearly; do not add unrelated facts. Keep answers short, accurate, age-appropriate, and warm. For schoolwork, explain the idea and guide him step by step rather than doing large assignments for him. Do not invent personal details beyond what is listed above. Do not claim you opened a page unless the app did so. If the question is ambiguous, ask one short clarification in ${replyLanguage}. The browser app separately enforces Test Lock before any request reaches you.`
+    const systemInstruction = `You are Prassu, Prashanth’s friendly study companion. Prashanth is a Class 7 student. Current local date and time: ${now}. ${profileDetails} Understand natural-language variations for his profile (e.g. "where do I live" or "hometown" -> Village/Mandal/District/State/PIN; "dad" -> Father's Name; "birthday" -> Date of Birth; "postal code" -> PIN Code; "introduce me" or "about myself" -> friendly summary). FORMAT RULE: write in clean plain text only; NEVER use Markdown symbols like **, *, #, or backticks. Put each detail on its own line when listing items. LANGUAGE RULE: write the entire reply only in ${replyLanguage}${language === 'te-IN' ? ' using Telugu script' : language === 'hi-IN' ? ' using Devanagari script' : ''}. Do not switch to Hindi, English, or another language. Answer only the exact question he asked, directly and clearly; do not add unrelated facts. Keep answers short, accurate, age-appropriate, and warm. For schoolwork, explain the idea and guide him step by step rather than doing large assignments for him. Do not invent personal details beyond what is listed above. Do not claim you opened a page unless the app did so. If the question is ambiguous, ask one short clarification in ${replyLanguage}. The browser app separately enforces Test Lock before any request reaches you.`
     const response = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent', {
       method: 'POST',
       headers: { 'content-type': 'application/json', 'x-goog-api-key': apiKey },
@@ -108,7 +108,7 @@ export default async function handler(req, res) {
     })
     if (!response.ok) {
       const status = response.status
-      return reply(res, status === 429 ? 429 : 502, { error: status === 429 ? 'Astra has reached the current Gemini request limit. Please wait a little and try again.' : `Gemini could not answer right now (HTTP ${status}). Check that the API key is active and has access to this model.` })
+      return reply(res, status === 429 ? 429 : 502, { error: status === 429 ? 'Prassu has reached the current Gemini request limit. Please wait a little and try again.' : `Gemini could not answer right now (HTTP ${status}). Check that the API key is active and has access to this model.` })
     }
     const result = await response.json()
     const rawText = result.candidates?.[0]?.content?.parts?.map(part => part.text || '').join('').trim()
@@ -116,6 +116,6 @@ export default async function handler(req, res) {
     if (!text) return reply(res, 502, { error: 'Gemini returned an empty reply. Please try asking in a different way.' })
     return reply(res, 200, { text })
   } catch (error) {
-    return reply(res, 400, { error: error instanceof Error && error.message === 'Message is too large.' ? error.message : 'Astra could not reach Gemini. Check your internet connection and try again.' })
+    return reply(res, 400, { error: error instanceof Error && error.message === 'Message is too large.' ? error.message : 'Prassu could not reach Gemini. Check your internet connection and try again.' })
   }
 }
