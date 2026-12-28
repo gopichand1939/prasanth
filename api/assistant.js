@@ -41,6 +41,58 @@ export default async function handler(req, res) {
   if (req.method !== 'POST') return reply(res, 405, { error: 'Use POST for chat messages.' })
   try {
     const data = await readJson(req)
+    if (data.mode === 'generate-test') {
+      const apiKey = await loadEnvVar('GEMINI_API_KEY')
+      if (!apiKey) return reply(res, 503, { error: 'Gemini is not configured. Add GEMINI_API_KEY to src/.env or environment variables.' })
+      const board = String(data.board || 'CBSE').slice(0, 60)
+      const subject = String(data.subject || 'General Knowledge').slice(0, 80)
+      const lesson = String(data.lesson || '').trim().slice(0, 200)
+      const format = String(data.format || 'Lesson test').slice(0, 60)
+      const level = String(data.level || 'Mixed').slice(0, 40)
+      const count = Math.min(20, Math.max(1, Number(data.count) || 5))
+      if (!lesson) return reply(res, 400, { error: 'Enter a lesson or chapter name first.' })
+      const prompt = `Create ${count} multiple-choice practice questions for a Class 7 (${board}) student.
+Subject: ${subject}
+Lesson / Topic: ${lesson}
+Format: ${format}
+Difficulty: ${level}
+
+Return ONLY valid JSON as an array of ${count} objects, each with:
+- "q": string (clear question text, plain text without markdown)
+- "options": array of exactly 4 short answer strings
+- "answerIndex": integer 0, 1, 2, or 3 (index of the single correct option)
+- "explanation": string (1-2 short sentences explaining why the answer is correct, plain text without markdown)`
+      const response = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-goog-api-key': apiKey },
+        signal: AbortSignal.timeout(30_000),
+        body: JSON.stringify({
+          contents: [{ role: 'user', parts: [{ text: prompt }] }],
+          generationConfig: { temperature: 0.4, maxOutputTokens: 3000, responseMimeType: 'application/json' },
+        }),
+      })
+      if (!response.ok) {
+        return reply(res, response.status === 429 ? 429 : 502, { error: response.status === 429 ? 'Gemini request limit reached. Please wait a moment and try again.' : `Gemini could not build the test right now (HTTP ${response.status}).` })
+      }
+      const result = await response.json()
+      const raw = result.candidates?.[0]?.content?.parts?.map(part => part.text || '').join('').trim()
+      const cleanedJson = raw.replace(/^```json\s*/i, '').replace(/```$/i, '').trim()
+      const parsed = JSON.parse(cleanedJson || '[]')
+      const questions = Array.isArray(parsed)
+        ? parsed
+            .filter(item => item && typeof item.q === 'string' && Array.isArray(item.options) && item.options.length === 4 && Number.isInteger(item.answerIndex) && item.answerIndex >= 0 && item.answerIndex < 4)
+            .slice(0, count)
+            .map(item => ({
+              q: item.q.trim(),
+              options: item.options.map(opt => String(opt).trim()),
+              answerIndex: item.answerIndex,
+              explanation: typeof item.explanation === 'string' ? item.explanation.trim() : '',
+            }))
+        : []
+      if (!questions.length) return reply(res, 502, { error: 'Gemini could not generate valid questions for this topic. Please try again.' })
+      return reply(res, 200, { questions })
+    }
+
     const message = typeof data.message === 'string' ? data.message.trim().slice(0, 4000) : ''
     const language = typeof data.language === 'string' ? data.language.slice(0, 20) : 'en-IN'
     if (!message) return reply(res, 400, { error: 'Write or say a message first.' })
